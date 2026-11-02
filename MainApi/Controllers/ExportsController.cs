@@ -150,6 +150,7 @@ public sealed class ExportsController : ControllerBase
             {
                 FormatResultAmount(order.Amount),
                 order.ReceiverName,
+                order.ReceiverMobile,
                 order.TrackingNumber
             }.Where(value => !string.IsNullOrWhiteSpace(value)));
 
