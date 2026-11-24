@@ -294,7 +294,13 @@
         </div>
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="vendor/xlsx.full.min.js"></script>
+    <script>
+        // Excel 解析库优先加载本地 vendor 副本；本地缺失时回退备用 CDN，避免出现 "XLSX is not defined"
+        if (typeof XLSX === 'undefined') {
+            document.write('<script src="https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js"><\/script>');
+        }
+    </script>
     <script src="dashboard-common.js"></script>
     <script src="product-catalog-api.js"></script>
 </body>
