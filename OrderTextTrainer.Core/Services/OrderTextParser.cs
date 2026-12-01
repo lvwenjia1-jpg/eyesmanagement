@@ -2842,7 +2842,9 @@ public sealed class OrderTextParser
             return false;
         }
 
-        var slashMatch = Regex.Match(normalized, @"(?<![\d.])(?<left>[+-]?(?:\d{1,4}(?:\.\d{1,2})?))\s*/\s*(?<right>[+-]?(?:\d{1,4}(?:\.\d{1,2})?))(?![\d.])");
+        // 兼容 "250/400"、"250度/400度"、"一个250度/一个400度" 三种写法，
+        // 否则斜杠两侧的"度""一个"会让匹配失败，度数原样留在 DegreeText 里不拆条。
+        var slashMatch = MatchTextHelper.DualSlashPowerRegex.Match(normalized);
         if (!slashMatch.Success)
         {
             return false;
@@ -4510,6 +4512,14 @@ public sealed class OrderTextParser
             yield break;
         }
 
+        // "325/375" 这类度数区间不是颜色变体枚举，必须留给 TrySplitSlashPowerItems 按度数拆分。
+        // 否则整行会被按 '/' 切开，颜色前缀丢失、同系列条目被复制，且退化成默认数量。
+        if (MatchTextHelper.DualSlashPowerRegex.IsMatch(cleaned))
+        {
+            yield return cleaned;
+            yield break;
+        }
+
         var parts = Regex.Split(cleaned, @"\s*/\s*")
             .Select(CleanupFreeText)
             .Where(value => !string.IsNullOrWhiteSpace(value))
@@ -4565,6 +4575,14 @@ public sealed class OrderTextParser
             {
                 yield return cleaned;
                 yield break;
+            }
+
+            // 片段自身可能已经带系列前缀（"光织蓝紫/光织绿/光织红" 里的后两段），
+            // 再拼一次前缀会得到 "光织光织绿" 这种不存在的名字，导致匹配失败。
+            if (!string.IsNullOrWhiteSpace(familyPrefix) &&
+                variant.StartsWith(familyPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                variant = variant[familyPrefix.Length..];
             }
 
             expandedParts.Add($"{familyPrefix}{variant}{sharedTail}");

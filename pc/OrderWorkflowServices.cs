@@ -995,7 +995,7 @@ public sealed class OrderDraftFactory
             return false;
         }
 
-        var slashMatch = Regex.Match(rawText, @"(?<![\d.])(?<left>[+-]?(?:\d{1,4}(?:\.\d{1,2})?))\s*/\s*(?<right>[+-]?(?:\d{1,4}(?:\.\d{1,2})?))(?![\d.])");
+        var slashMatch = MatchTextHelper.DualSlashPowerRegex.Match(rawText);
         if (!slashMatch.Success)
         {
             return false;
@@ -1019,7 +1019,7 @@ public sealed class OrderDraftFactory
             return false;
         }
 
-        var slashMatch = Regex.Match(rawText, @"(?<![\d.])(?<left>[+-]?(?:\d{1,4}(?:\.\d{1,2})?))\s*/\s*(?<right>[+-]?(?:\d{1,4}(?:\.\d{1,2})?))(?![\d.])");
+        var slashMatch = MatchTextHelper.DualSlashPowerRegex.Match(rawText);
         if (!slashMatch.Success)
         {
             return false;

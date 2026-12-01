@@ -7,6 +7,14 @@ public static class MatchTextHelper
     private static readonly Regex CompactRegex = new("[-\\s,'\"\\[\\](){}<>\\u00B7,;:\\uFF0C\\uFF1B\\uFF1A/]", RegexOptions.Compiled);
     private static readonly Regex DegreeRegex = new(@"(?<!\d)(\d{1,4})(?!\d)", RegexOptions.Compiled);
     private static readonly Regex DecimalDegreeRegex = new(@"(?<![\d.])([+-]?(?:\d{1,4}(?:\.\d{1,2})?))(?![\d.])", RegexOptions.Compiled);
+
+    /// <summary>
+    /// 双度数写法：250/400、250度/400度、一个250度/一个400度。
+    /// 解析侧与回填侧必须共用同一份定义，否则会出现"拆了条但度数仍是 250/400"。
+    /// </summary>
+    public static readonly Regex DualSlashPowerRegex = new(
+        @"(?<![\d.])(?<left>[+-]?(?:\d{1,4}(?:\.\d{1,2})?))\s*\u5EA6?\s*/\s*(?:\u53E6\u4E00\u4E2A|\u4E00\u4E2A|\u53E6|\u4E00)?\s*(?<right>[+-]?(?:\d{1,4}(?:\.\d{1,2})?))(?![\d.])",
+        RegexOptions.Compiled);
     private static readonly Regex ExplicitDegreeRegex = new(@"(?<![\d.])([+-]?(?:\d{1,4}(?:\.\d{1,2})?))\s*(?:\u5EA6\u6570|\u5EA6)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex NumericNoiseRegex = new(
         @"(?:\d+\s*(?:片装|片|副|幅|付|盒|个|支|套)|[xX×*＊]\s*\d+|共\s*\d+\s*(?:副|幅|付|盒|个|片))",
