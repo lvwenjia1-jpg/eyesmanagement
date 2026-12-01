@@ -257,6 +257,7 @@ public sealed class DatabaseInitializer
         await EnsurePriceRuleColumnLengthsAsync(connection, cancellationToken);
         await EnsureIndexesAsync(connection, cancellationToken);
         await MigrateLegacyClearanceRulesAsync(connection, cancellationToken);
+        await NormalizeOversizedClearancePriceNamesAsync(connection, cancellationToken);
         await CleanupLegacyPriceRulesAsync(connection, cancellationToken);
         await BackfillUploadSummaryColumnsAsync(connection, cancellationToken);
         await BackfillUploadPriceColumnsAsync(connection, cancellationToken);
@@ -630,6 +631,107 @@ public sealed class DatabaseInitializer
         }
     }
 
+    /// <summary>
+    /// 修复历史上被硬截断的清仓规则名：只处理长度已经顶到字段上限的行，正常规则一条都不碰。
+    /// 重建后的名字与 PriceRulesController 保存时生成的结果完全一致，
+    /// 因此后续编辑保存仍能按 price_name 命中同一行，不会产生重复规则。
+    /// </summary>
+    private static async Task NormalizeOversizedClearancePriceNamesAsync(MySqlConnection connection, CancellationToken cancellationToken)
+    {
+        var rows = new List<OversizedClearancePriceNameRow>();
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                SELECT id, price_name, specification_token, model_token, clearance_selections_json, required_quantity, price_value
+                FROM order_price_rules
+                WHERE rule_type = 'clearance'
+                  AND CHAR_LENGTH(price_name) >= @maxLength
+                ORDER BY id ASC;
+                """;
+            command.Parameters.AddWithValue("@maxLength", ClearancePriceNameBuilder.MaxLength);
+
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                rows.Add(new OversizedClearancePriceNameRow
+                {
+                    Id = reader.GetInt64(reader.GetOrdinal("id")),
+                    PriceName = reader.GetString(reader.GetOrdinal("price_name")),
+                    SpecificationToken = reader.GetString(reader.GetOrdinal("specification_token")),
+                    ModelToken = reader.GetString(reader.GetOrdinal("model_token")),
+                    ClearanceSelectionsJson = reader.IsDBNull(reader.GetOrdinal("clearance_selections_json"))
+                        ? null
+                        : reader.GetString(reader.GetOrdinal("clearance_selections_json")),
+                    RequiredQuantity = reader.GetInt32(reader.GetOrdinal("required_quantity")),
+                    PriceValue = reader.GetInt32(reader.GetOrdinal("price_value"))
+                });
+            }
+        }
+
+        foreach (var row in rows)
+        {
+            var selections = ResolveOversizedClearanceSelections(row);
+            if (selections.Count == 0)
+            {
+                continue;
+            }
+
+            var normalizedPriceName = ClearancePriceNameBuilder.Build(selections, row.RequiredQuantity, row.PriceValue);
+            if (string.Equals(normalizedPriceName, row.PriceName, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            await using var updateCommand = connection.CreateCommand();
+            updateCommand.CommandText = """
+                UPDATE order_price_rules
+                SET price_name = @priceName,
+                    updated_at_utc = UTC_TIMESTAMP(6)
+                WHERE id = @id;
+                """;
+            updateCommand.Parameters.AddWithValue("@priceName", normalizedPriceName);
+            updateCommand.Parameters.AddWithValue("@id", row.Id);
+
+            try
+            {
+                await updateCommand.ExecuteNonQueryAsync(cancellationToken);
+            }
+            catch (MySqlException exception) when (exception.Number == 1062)
+            {
+                // 目标名字已被另一行占用时保留原行，不阻断启动。
+            }
+        }
+    }
+
+    private static List<ClearanceRuleSelection> ResolveOversizedClearanceSelections(OversizedClearancePriceNameRow row)
+    {
+        if (ClearanceRuleSelectionSerializer.TryDeserialize(row.ClearanceSelectionsJson, out var pairedSelections) &&
+            pairedSelections.Count > 0)
+        {
+            return ClearancePriceNameBuilder.Normalize(pairedSelections);
+        }
+
+        if (ClearanceRuleSelectionSerializer.TryDeserialize(row.ModelToken, out var serializedSelections) &&
+            serializedSelections.Count > 0)
+        {
+            return ClearancePriceNameBuilder.Normalize(serializedSelections);
+        }
+
+        var specificationTokens = SplitLegacyModelTokens(row.SpecificationToken);
+        var modelTokens = SplitLegacyModelTokens(row.ModelToken);
+        if (specificationTokens.Count == 0 || modelTokens.Count == 0)
+        {
+            return new List<ClearanceRuleSelection>();
+        }
+
+        return ClearancePriceNameBuilder.Normalize(
+            specificationTokens.SelectMany(specification => modelTokens.Select(model => new ClearanceRuleSelection
+            {
+                SpecificationToken = specification,
+                ModelToken = model
+            })));
+    }
+
     private static async Task EnsureColumnAsync(
         MySqlConnection connection,
         string tableName,
@@ -925,6 +1027,23 @@ public sealed class DatabaseInitializer
     private static string NormalizePriceRuleText(string? value)
     {
         return value?.Trim() ?? string.Empty;
+    }
+
+    private sealed class OversizedClearancePriceNameRow
+    {
+        public long Id { get; set; }
+
+        public string PriceName { get; set; } = string.Empty;
+
+        public string SpecificationToken { get; set; } = string.Empty;
+
+        public string ModelToken { get; set; } = string.Empty;
+
+        public string? ClearanceSelectionsJson { get; set; }
+
+        public int RequiredQuantity { get; set; }
+
+        public int PriceValue { get; set; }
     }
 
     private sealed class LegacyPriceRuleRow

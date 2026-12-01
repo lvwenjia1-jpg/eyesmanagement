@@ -155,18 +155,40 @@
         return `¥${amount.toFixed(2)}`;
     }
 
-    function getPricingDisplayText(priceName) {
+    function limitPricingText(text, maxLength) {
+        const value = String(text || '');
+        return value.length > maxLength ? `${value.slice(0, maxLength)}\u2026` : value;
+    }
+
+    // price_name 里的型号清单可能很长，超长时后端会截断成 “...HASH”，
+    // 这里统一压成 “清仓 / 规格 / N副 / M元 / K款” 的摘要形式。
+    function parseClearancePriceName(priceName) {
         const text = String(priceName || '').trim();
-        const match = text.match(/^\u6e05\u4ed3\s*\/\s*(.+)\s*\/\s*(\d+)\s*\u526f\s*\/\s*(\d+)\s*\u5143$/);
-        if (!match || !match[1].includes('(')) {
-            return text;
+        if (!/^清仓\s*\//.test(text)) {
+            return null;
         }
 
+        const truncated = text.includes('...');
+        const body = text
+            .replace(/^清仓\s*\//, '')
+            .replace(/\s*(?:\.{3}|\/)\s*[0-9A-Fa-f]{8,12}\s*$/, '')
+            .trim();
+        if (!body) {
+            return null;
+        }
+
+        const segments = body.split(/\s*\/\s*/).map(segment => segment.trim()).filter(Boolean);
+        if (segments.length === 0) {
+            return null;
+        }
+
+        // “...” 只是型号清单的省略标记，剥掉标记本身但保留其余规格结构
+        const visibleSelection = segments[0].replace(/\.{3}/g, '').trim();
         const specifications = [];
         const models = new Set();
-        const selectionPattern = /([^+()]+)\(([^()]*)\)/g;
+        const selectionPattern = /([^+（()]+?)\s*[（(]([^（()]*)/g;
         let selectionMatch;
-        while ((selectionMatch = selectionPattern.exec(match[1])) !== null) {
+        while ((selectionMatch = selectionPattern.exec(visibleSelection)) !== null) {
             const specification = selectionMatch[1].trim();
             if (specification) {
                 specifications.push(specification);
@@ -179,11 +201,60 @@
                 .forEach(model => models.add(model));
         }
 
-        if (specifications.length === 0 || models.size === 0) {
+        if (specifications.length === 0) {
+            visibleSelection
+                .split('+')
+                .map(part => part.trim())
+                .filter(part => part && !/^\d+\s*[\u526f\u5143\u6b3e]$/.test(part))
+                .forEach(part => specifications.push(part));
+        }
+
+        if (specifications.length === 0) {
+            return null;
+        }
+
+        const trailingText = segments.slice(1).join(' / ');
+        const quantityMatch = trailingText.match(/(\d+)\s*\u526f/);
+        const amountMatch = trailingText.match(/(\d+)\s*\u5143/);
+        const declaredCountMatch = trailingText.match(/(\d+)\s*\u6b3e/);
+
+        return {
+            specifications,
+            requiredQuantity: quantityMatch ? Number(quantityMatch[1]) : 0,
+            priceValue: amountMatch ? Number(amountMatch[1]) : 0,
+            modelCount: declaredCountMatch ? Number(declaredCountMatch[1]) : models.size,
+            modelCountIsExact: Boolean(declaredCountMatch) || (!truncated && models.size > 0)
+        };
+    }
+
+    function getPricingDisplayText(priceName) {
+        const text = String(priceName || '').trim();
+        const parsed = parseClearancePriceName(text);
+        if (!parsed) {
             return text;
         }
 
-        return `\u6e05\u4ed3 / ${specifications.join('+')} / ${match[2]}\u526f / ${match[3]}\u5143 / ${models.size}\u6b3e`;
+        const parts = [];
+        const specificationText = parsed.specifications.join('+');
+        if (specificationText) {
+            parts.push(limitPricingText(specificationText, 40));
+        }
+
+        if (parsed.requiredQuantity > 0) {
+            parts.push(`${parsed.requiredQuantity}\u526f`);
+        }
+
+        if (parsed.priceValue > 0) {
+            parts.push(`${parsed.priceValue}\u5143`);
+        }
+
+        if (parsed.modelCount > 0) {
+            parts.push(parsed.modelCountIsExact
+                ? `${parsed.modelCount}\u6b3e`
+                : `${parsed.modelCount}+\u6b3e`);
+        }
+
+        return parts.length > 0 ? `清仓 / ${parts.join(' / ')}` : limitPricingText(text, 60);
     }
 
     function getRecognizedUnitPrice(item) {

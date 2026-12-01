@@ -461,25 +461,8 @@ public sealed class PriceRulesController : ControllerBase
 
     private static string BuildClearancePriceName(IReadOnlyList<ClearanceRuleSelection> selections, int requiredQuantity, int priceValue)
     {
-        var selectionSummary = string.Join(
-            "+",
-            selections
-                .GroupBy(selection => selection.SpecificationToken, StringComparer.OrdinalIgnoreCase)
-                .Select(group => $"{group.Key}({string.Join("、", group.Select(selection => selection.ModelToken))})"));
-        var priceName = $"清仓 / {selectionSummary} / {requiredQuantity}副 / {priceValue}元";
-        return TruncatePriceName(priceName);
-    }
-
-    private static string TruncatePriceName(string priceName)
-    {
-        const int maxLength = 256;
-        if (priceName.Length <= maxLength)
-        {
-            return priceName;
-        }
-
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(priceName)))[..12];
-        return $"{priceName[..(maxLength - hash.Length - 3)]}...{hash}";
+        // 与启动迁移共用同一份生成逻辑，避免两处口径漂移导致唯一键失配。
+        return ClearancePriceNameBuilder.Build(selections, requiredQuantity, priceValue);
     }
 
     private static string NormalizeRuleType(string? value)
