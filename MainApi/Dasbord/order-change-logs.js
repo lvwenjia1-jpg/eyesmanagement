@@ -88,7 +88,7 @@
 
             const items = await loadAllFilteredLogs();
             const rows = [
-                ['修改时间', '订单号', '业务群', '收件人', '修改人账号', '修改前金额', '修改后金额', '差额', '修改内容'],
+                ['修改时间', '订单号', '业务群', '收件人', '修改人账号', '修改前实付', '修改后实付', '差额', '修改内容'],
                 ...items.map(item => [
                     dashboardApp.formatDateTime(item.changedAtUtc),
                     item.orderNo || '',

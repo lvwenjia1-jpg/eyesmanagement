@@ -41,6 +41,8 @@ public class DashboardOrderSummaryRecord
 
     public decimal Amount { get; set; }
 
+    public decimal ReceivableAmount { get; set; }
+
     public string TrackingNumber { get; set; } = string.Empty;
 
     public string Status { get; set; } = string.Empty;

@@ -48,6 +48,7 @@ public sealed class DashboardOrderRepository
                 u.receiver_mobile,
                 u.receiver_address,
                 u.amount,
+                u.receivable_amount,
                 u.tracking_number,
                 u.status,
                 0 AS has_special_price,
@@ -81,6 +82,7 @@ public sealed class DashboardOrderRepository
                     ReceiverMobile = DbValueReader.ReadString(reader, "receiver_mobile"),
                     ReceiverAddress = reader.GetString(reader.GetOrdinal("receiver_address")),
                     Amount = reader.GetDecimal(reader.GetOrdinal("amount")),
+                    ReceivableAmount = reader.GetDecimal(reader.GetOrdinal("receivable_amount")),
                     TrackingNumber = DbValueReader.ReadString(reader, "tracking_number"),
                     Status = reader.GetString(reader.GetOrdinal("status")),
                     IsCancelled = string.Equals(reader.GetString(reader.GetOrdinal("status")), "已取消", StringComparison.OrdinalIgnoreCase),
@@ -127,6 +129,7 @@ public sealed class DashboardOrderRepository
                 u.receiver_mobile,
                 u.receiver_address,
                 u.amount,
+                u.receivable_amount,
                 u.tracking_number,
                 u.status,
                 u.created_at_utc
@@ -164,6 +167,7 @@ public sealed class DashboardOrderRepository
                 u.receiver_mobile,
                 u.receiver_address,
                 u.amount,
+                u.receivable_amount,
                 u.tracking_number,
                 u.status,
                 0 AS has_special_price,
@@ -196,6 +200,7 @@ public sealed class DashboardOrderRepository
                 ReceiverMobile = DbValueReader.ReadString(reader, "receiver_mobile"),
                 ReceiverAddress = reader.GetString(reader.GetOrdinal("receiver_address")),
                 Amount = reader.GetDecimal(reader.GetOrdinal("amount")),
+                ReceivableAmount = reader.GetDecimal(reader.GetOrdinal("receivable_amount")),
                 TrackingNumber = DbValueReader.ReadString(reader, "tracking_number"),
                 Status = reader.GetString(reader.GetOrdinal("status")),
                 IsCancelled = string.Equals(reader.GetString(reader.GetOrdinal("status")), "已取消", StringComparison.OrdinalIgnoreCase),
@@ -438,6 +443,7 @@ public sealed class DashboardOrderRepository
             ReceiverMobile = DbValueReader.ReadString(reader, "receiver_mobile"),
             ReceiverAddress = reader.GetString(reader.GetOrdinal("receiver_address")),
             Amount = reader.GetDecimal(reader.GetOrdinal("amount")),
+            ReceivableAmount = TryReadOptionalDecimal(reader, "receivable_amount"),
             TrackingNumber = DbValueReader.ReadString(reader, "tracking_number"),
             Status = status,
             IsCancelled = string.Equals(status, CancelledStatus, StringComparison.OrdinalIgnoreCase),
@@ -470,6 +476,19 @@ public sealed class DashboardOrderRepository
         catch (IndexOutOfRangeException)
         {
             return string.Empty;
+        }
+    }
+
+    private static decimal TryReadOptionalDecimal(MySqlDataReader reader, string columnName)
+    {
+        try
+        {
+            var ordinal = reader.GetOrdinal(columnName);
+            return reader.IsDBNull(ordinal) ? 0m : reader.GetDecimal(ordinal);
+        }
+        catch (IndexOutOfRangeException)
+        {
+            return 0m;
         }
     }
 

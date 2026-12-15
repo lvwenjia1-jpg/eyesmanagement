@@ -69,6 +69,10 @@ public sealed class CreateUploadRequest
 
     public string TrackingNumber { get; set; } = string.Empty;
 
+    public decimal? ActualPaidAmount { get; set; }
+
+    public decimal? ReceivableAmount { get; set; }
+
     public DateTime? CreatedAtUtc { get; set; }
 
     [MinLength(1)]
@@ -96,4 +100,28 @@ public sealed class CreateUploadItemRequest
     public string Remark { get; set; } = string.Empty;
 
     public bool IsTrial { get; set; }
+}
+
+public sealed class EstimateUploadPriceRequest
+{
+    [MinLength(1)]
+    public List<EstimateUploadPriceItemRequest> Items { get; set; } = new();
+}
+
+public sealed class EstimateUploadPriceItemRequest
+{
+    [Required]
+    public string ProductCode { get; set; } = string.Empty;
+
+    [Range(1, int.MaxValue)]
+    public int Quantity { get; set; } = 1;
+
+    public string WearPeriod { get; set; } = string.Empty;
+}
+
+public sealed class EstimateUploadPriceResponse
+{
+    public decimal EstimatedAmount { get; set; }
+
+    public decimal ReceivableAmount { get; set; }
 }

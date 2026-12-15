@@ -11,7 +11,7 @@
         { index: 2, key: 'receiverName', label: '收件人' },
         { index: 5, key: 'status', label: '订单状态' },
         { index: 6, key: 'amount', label: '订单金额' },
-        { index: 7, key: 'trackingNumber', label: '快递单号' }
+        { index: 8, key: 'trackingNumber', label: '快递单号' }
     ];
 
     const state = {
@@ -738,6 +738,10 @@
         document.getElementById('editRecipient').value = order.receiverName || '-';
         document.getElementById('editAddress').value = order.receiverAddress || '';
         document.getElementById('editAmount').value = String(order.amount ?? 0);
+        const receivableElement = document.getElementById('editReceivableAmount');
+        if (receivableElement) {
+            receivableElement.value = formatCurrency(order.receivableAmount);
+        }
         document.getElementById('editTrackingNumber').value = order.trackingNumber || '';
         document.getElementById('editReceiverMobile').value = order.receiverMobile || '';
         setOrderEditability(Boolean(String(order.trackingNumber || '').trim()));
@@ -838,7 +842,7 @@
         elements.ordersTableBody.innerHTML = '';
 
         if (state.orders.length === 0) {
-            elements.ordersTableBody.innerHTML = '<tr><td colspan="9" class="px-6 py-4 text-center text-gray-500">暂无订单数据</td></tr>';
+            elements.ordersTableBody.innerHTML = '<tr><td colspan="10" class="px-6 py-4 text-center text-gray-500">暂无订单数据</td></tr>';
             renderPagination();
             return;
         }
@@ -868,6 +872,9 @@
                 </td>
                 <td class="px-6 py-4 whitespace-nowrap">
                     <div class="text-sm font-medium text-gray-900">${formatCurrency(order.amount)}</div>
+                </td>
+                <td class="px-6 py-4 whitespace-nowrap">
+                    <div class="text-sm text-gray-700">${formatCurrency(order.receivableAmount)}</div>
                 </td>
                 <td class="px-6 py-4">
                     <div class="max-w-[11rem] break-all text-sm text-gray-500">${dashboardApp.escapeHtml(order.trackingNumber || '-')}</div>

@@ -140,6 +140,7 @@ public sealed class OrdersController : ControllerBase
             ReceiverMobile = record.ReceiverMobile,
             ReceiverAddress = record.ReceiverAddress,
             Amount = record.Amount,
+            ReceivableAmount = record.ReceivableAmount,
             TrackingNumber = record.TrackingNumber,
             Status = record.Status,
             IsCancelled = record.IsCancelled,

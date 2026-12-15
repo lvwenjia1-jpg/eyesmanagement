@@ -13,6 +13,7 @@ COPY MainApi/Options MainApi/Options
 COPY MainApi/Properties MainApi/Properties
 COPY MainApi/Services MainApi/Services
 COPY MainApi/Dasbord MainApi/Dasbord
+COPY Shared Shared
 RUN dotnet restore "./MainApi/MainApi.csproj" -p:DisableImplicitNuGetFallbackFolder=true
 RUN dotnet publish "./MainApi/MainApi.csproj" -c Release -o /app/publish /p:UseAppHost=false --no-restore
 

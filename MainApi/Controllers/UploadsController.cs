@@ -3,6 +3,7 @@ using MainApi.Contracts;
 using MainApi.Data;
 using MainApi.Domain;
 using Microsoft.AspNetCore.Mvc;
+using EyesManagement.Shared;
 
 namespace MainApi.Controllers;
 
@@ -71,6 +72,34 @@ public sealed class UploadsController : ControllerBase
     {
         var upload = await _uploads.FindByIdAsync(id, cancellationToken);
         return upload is null ? NotFound() : Ok(upload);
+    }
+
+    [HttpPost("estimate-price")]
+    public async Task<ActionResult<EstimateUploadPriceResponse>> EstimatePrice(
+        EstimateUploadPriceRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (request.Items.Count == 0)
+        {
+            ModelState.AddModelError(nameof(request.Items), "At least one item is required.");
+            return ValidationProblem(ModelState);
+        }
+
+        var items = request.Items.Select(item => new UploadItemCommand
+        {
+            ProductCode = item.ProductCode,
+            Quantity = item.Quantity,
+            WearPeriod = item.WearPeriod
+        }).ToList();
+
+        var estimatedAmount = await _uploads.EstimateAmountAsync(items, cancellationToken);
+        var receivableAmount = ReceivablePolicy.Calculate(estimatedAmount);
+
+        return Ok(new EstimateUploadPriceResponse
+        {
+            EstimatedAmount = estimatedAmount,
+            ReceivableAmount = receivableAmount
+        });
     }
 
     [HttpPost]
@@ -144,6 +173,8 @@ public sealed class UploadsController : ControllerBase
             RawText = request.RawText,
             SnapshotJson = request.SnapshotJson,
             TrackingNumber = request.TrackingNumber,
+            ActualPaidAmount = request.ActualPaidAmount,
+            ReceivableAmount = request.ReceivableAmount,
             ExternalRequestJson = request.ExternalRequestJson,
             ExternalResponseJson = request.ExternalResponseJson,
             CreatedAtUtc = request.CreatedAtUtc,

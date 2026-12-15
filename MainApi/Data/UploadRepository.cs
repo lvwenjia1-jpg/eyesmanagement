@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using EyesManagement.Shared;
 using MainApi.Domain;
 using MainApi.Services;
 using MySqlConnector;
@@ -13,6 +14,35 @@ public sealed class UploadRepository
     public UploadRepository(MySqlConnectionFactory connectionFactory)
     {
         _connectionFactory = connectionFactory;
+    }
+
+    public async Task<int> EstimateAmountAsync(
+        IReadOnlyList<UploadItemCommand> items,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _connectionFactory.OpenConnectionAsync(cancellationToken);
+
+        var priceRules = await LoadActivePriceRulesAsync(connection, null!, cancellationToken);
+        var catalogEntries = await LoadCatalogEntriesByProductCodesAsync(
+            connection,
+            null!,
+            items.Select(item => item.ProductCode).ToArray(),
+            cancellationToken);
+
+        var pricingInputs = items.Select(item =>
+        {
+            catalogEntries.TryGetValue(item.ProductCode.Trim(), out var catalogEntry);
+            return new OrderPricingCalculator.OrderPricingInputItem
+            {
+                SpecificationToken = ResolvePricingSpecificationToken(item, catalogEntry),
+                WearPeriodToken = ResolvePricingWearPeriodToken(item, catalogEntry),
+                ModelToken = catalogEntry?.ModelToken?.Trim() ?? string.Empty,
+                Quantity = item.Quantity
+            };
+        }).ToArray();
+
+        var pricingResults = OrderPricingCalculator.Calculate(pricingInputs, priceRules);
+        return pricingResults.Sum(result => result.LineAmount);
     }
 
     public async Task<long> CreateAsync(UploadCreateCommand commandModel, CancellationToken cancellationToken = default)
@@ -74,6 +104,12 @@ public sealed class UploadRepository
             }
 
             var totalAmount = itemPricingRows.Sum(row => row.LineAmount);
+            var actualPaidAmount = commandModel.ActualPaidAmount.HasValue
+                ? commandModel.ActualPaidAmount.Value
+                : totalAmount;
+            var receivableAmount = commandModel.ReceivableAmount.HasValue
+                ? commandModel.ReceivableAmount.Value
+                : ReceivablePolicy.Calculate(actualPaidAmount);
             long uploadId;
 
             await using (var command = connection.CreateCommand())
@@ -102,6 +138,7 @@ public sealed class UploadRepository
                         raw_text,
                         snapshot_json,
                         amount,
+                        receivable_amount,
                         tracking_number,
                         external_request_json,
                         external_response_json,
@@ -132,6 +169,7 @@ public sealed class UploadRepository
                         @rawText,
                         @snapshotJson,
                         @amount,
+                        @receivableAmount,
                         @trackingNumber,
                         @externalRequestJson,
                         @externalResponseJson,
@@ -161,7 +199,8 @@ public sealed class UploadRepository
                 command.Parameters.AddWithValue("@statusDetail", commandModel.StatusDetail.Trim());
                 command.Parameters.AddWithValue("@rawText", commandModel.RawText.Trim());
                 command.Parameters.AddWithValue("@snapshotJson", commandModel.SnapshotJson.Trim());
-                command.Parameters.AddWithValue("@amount", totalAmount);
+                command.Parameters.AddWithValue("@amount", actualPaidAmount);
+                command.Parameters.AddWithValue("@receivableAmount", receivableAmount);
                 command.Parameters.AddWithValue("@trackingNumber", commandModel.TrackingNumber.Trim());
                 command.Parameters.AddWithValue("@externalRequestJson", commandModel.ExternalRequestJson.Trim());
                 command.Parameters.AddWithValue("@externalResponseJson", commandModel.ExternalResponseJson.Trim());
@@ -280,6 +319,7 @@ public sealed class UploadRepository
                 {(normalizedQuery.IncludeContent ? "u.snapshot_json" : "''")} AS snapshot_json,
                 {(normalizedQuery.IncludeContent ? "u.external_response_json" : "''")} AS external_response_json,
                 u.amount,
+                u.receivable_amount,
                 u.tracking_number,
                 u.item_count,
                 u.created_on,
@@ -324,6 +364,7 @@ public sealed class UploadRepository
                 SnapshotJson = reader.GetString(reader.GetOrdinal("snapshot_json")),
                 ResponseText = reader.GetString(reader.GetOrdinal("external_response_json")),
                 Amount = reader.GetDecimal(reader.GetOrdinal("amount")),
+                ReceivableAmount = reader.GetDecimal(reader.GetOrdinal("receivable_amount")),
                 TrackingNumber = reader.GetString(reader.GetOrdinal("tracking_number")),
                 ItemCount = reader.GetInt32(reader.GetOrdinal("item_count")),
                 CreatedOn = reader.GetInt32(reader.GetOrdinal("created_on")),
@@ -404,6 +445,7 @@ public sealed class UploadRepository
                 raw_text,
                 snapshot_json,
                 amount,
+                receivable_amount,
                 tracking_number,
                 external_request_json,
                 external_response_json,
@@ -448,6 +490,7 @@ public sealed class UploadRepository
                 SnapshotJson = reader.GetString(reader.GetOrdinal("snapshot_json")),
                 ResponseText = reader.GetString(reader.GetOrdinal("external_response_json")),
                 Amount = reader.GetDecimal(reader.GetOrdinal("amount")),
+                ReceivableAmount = reader.GetDecimal(reader.GetOrdinal("receivable_amount")),
                 TrackingNumber = reader.GetString(reader.GetOrdinal("tracking_number")),
                 ExternalRequestJson = reader.GetString(reader.GetOrdinal("external_request_json")),
                 ExternalResponseJson = reader.GetString(reader.GetOrdinal("external_response_json")),

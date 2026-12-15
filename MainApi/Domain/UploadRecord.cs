@@ -59,6 +59,10 @@ public sealed class UploadCreateCommand
 
     public string TrackingNumber { get; set; } = string.Empty;
 
+    public decimal? ActualPaidAmount { get; set; }
+
+    public decimal? ReceivableAmount { get; set; }
+
     public DateTime? CreatedAtUtc { get; set; }
 
     public List<UploadItemCommand> Items { get; set; } = new();
@@ -172,6 +176,8 @@ public class UploadSummaryRecord
     public string ResponseText { get; set; } = string.Empty;
 
     public decimal Amount { get; set; }
+
+    public decimal ReceivableAmount { get; set; }
 
     public string TrackingNumber { get; set; } = string.Empty;
 
