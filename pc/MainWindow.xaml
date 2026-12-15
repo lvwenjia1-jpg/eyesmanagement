@@ -318,6 +318,9 @@
                                         <RowDefinition Height="8" />
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="8" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
                                     <TextBlock Grid.Row="0"
                      Text="附加信息"
@@ -331,12 +334,23 @@
                     Unchecked="DraftContactField_CheckChanged"
                     VerticalAlignment="Center" />
                                     <TextBlock Grid.Row="3"
+                     Text="实付金额"
+                     Margin="0,0,0,6"
+                     Foreground="#64748B" />
+                                    <TextBox x:Name="TxtDraftActualPaidAmount"
+                   Grid.Row="4"
+                   Height="30"
+                   Padding="10,0"
+                   VerticalContentAlignment="Center"
+                   TextChanged="DraftActualPaidAmount_TextChanged"
+                   ToolTip="实付金额（默认取云端计算价格，可手动修改；应收=实付×0.923 自动计算并随单上传；上传后锁定）" />
+                                    <TextBlock Grid.Row="6"
                      Text="备注"
                      Margin="0,0,0,6"
                      Foreground="#64748B" />
                                     <TextBox x:Name="TxtDraftRemark"
-                   Grid.Row="4"
-                   Height="112"
+                   Grid.Row="7"
+                   Height="88"
                    Padding="10,0"
                    AcceptsReturn="True"
  TextWrapping="Wrap"

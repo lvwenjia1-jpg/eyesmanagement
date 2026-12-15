@@ -18,6 +18,7 @@ using Microsoft.Win32;
 using OrderTextTrainer.Core.Models;
 using OrderTextTrainer.Core.Services;
 using System.Text.RegularExpressions;
+using EyesManagement.Shared;
 
 namespace WpfApp11;
 
@@ -1301,6 +1302,26 @@ public partial class MainWindow : Window
         _draftContactEditTimer.Start();
     }
 
+    private void DraftActualPaidAmount_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_isLoadingDraftForm || _selectedDraft is null)
+        {
+            return;
+        }
+
+        var text = TxtDraftActualPaidAmount.Text.Trim();
+        if (decimal.TryParse(text, out var actualPaidAmount) && actualPaidAmount >= 0)
+        {
+            _selectedDraft.ActualPaidAmount = actualPaidAmount;
+            _selectedDraft.ReceivableAmount = ReceivablePolicy.Calculate(actualPaidAmount);
+        }
+        else
+        {
+            _selectedDraft.ActualPaidAmount = null;
+            _selectedDraft.ReceivableAmount = null;
+        }
+    }
+
     private void DraftContactEditTimer_Tick(object? sender, EventArgs e)
     {
         _draftContactEditTimer.Stop();
@@ -1500,6 +1521,40 @@ public partial class MainWindow : Window
         _selectedDraft = GridDraftOrders.SelectedItem as OrderDraft;
         ResetSourceSearchState();
         LoadDraftToForm(_selectedDraft);
+
+        if (_selectedDraft is not null && !_selectedDraft.ActualPaidAmount.HasValue)
+        {
+            _ = EstimateActualPaidAmountForSelectedDraftAsync(_selectedDraft);
+        }
+    }
+
+    private async Task EstimateActualPaidAmountForSelectedDraftAsync(OrderDraft draft)
+    {
+        var snapshot = BuildSnapshotFromUi();
+        if (!snapshot.MainApi.IsEnabled)
+        {
+            return;
+        }
+
+        try
+        {
+            var estimate = await _mainApiSyncClient.EstimateUploadPriceAsync(draft, snapshot.MainApi);
+            if (!ReferenceEquals(_selectedDraft, draft) || draft.ActualPaidAmount.HasValue)
+            {
+                return;
+            }
+
+            draft.ActualPaidAmount = estimate.EstimatedAmount;
+            draft.ReceivableAmount = estimate.ReceivableAmount;
+            if (ReferenceEquals(_selectedDraft, draft))
+            {
+                TxtDraftActualPaidAmount.Text = estimate.EstimatedAmount.ToString("0.##");
+            }
+        }
+        catch (Exception)
+        {
+            // 预估失败静默处理，操作员可手动填写，或上传时再预估。
+        }
     }
 
     private void CmbOperatorAccounts_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1966,6 +2021,8 @@ public partial class MainWindow : Window
             TxtDraftReceiverMobile.Text = string.Empty;
             TxtDraftReceiverAddress.Text = string.Empty;
             TxtDraftRemark.Text = string.Empty;
+            TxtDraftActualPaidAmount.Text = string.Empty;
+            TxtDraftActualPaidAmount.IsEnabled = true;
             ChkDraftHasGift.IsChecked = false;
             GridDraftItems.ItemsSource = null;
             TxtCurrentRawOrder.Text = "尚未选择订单。";
@@ -1980,6 +2037,13 @@ public partial class MainWindow : Window
         TxtDraftReceiverMobile.Text = draft.ReceiverMobile;
         TxtDraftReceiverAddress.Text = draft.ReceiverAddress;
         TxtDraftRemark.Text = draft.Remark;
+        TxtDraftActualPaidAmount.Text = draft.ActualPaidAmount.HasValue
+            ? draft.ActualPaidAmount.Value.ToString("0.##")
+            : string.Empty;
+        var draftAmountLocked =
+            string.Equals(draft.Status, "上传成功", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(NormalizeHistoryStatus(draft.Status), "已取消", StringComparison.OrdinalIgnoreCase);
+        TxtDraftActualPaidAmount.IsEnabled = !draftAmountLocked;
         ChkDraftHasGift.IsChecked = draft.HasGift;
         if (draft.BusinessGroupId.HasValue)
         {
@@ -3071,6 +3135,20 @@ public partial class MainWindow : Window
     private async Task<bool> UploadDraftAsync(OrderDraft draft, bool moveToNext)
     {
         var snapshot = BuildSnapshotFromUi();
+        if (!draft.ActualPaidAmount.HasValue || draft.ActualPaidAmount.Value <= 0)
+        {
+            draft.Status = "待补全";
+            draft.StatusDetail = "请先填写实付金额后再上传。";
+            UpdateValidationResultText(draft.StatusDetail);
+            TxtUploadOutput.Text = draft.StatusDetail;
+            TxtStatus.Text = "上传已拦截，请先填写实付金额。";
+            ShowUploadBlockingDialog("提示", draft.StatusDetail);
+            RefreshDraftViews();
+            GridDraftOrders.SelectedItem = draft;
+            GridDraftOrders.ScrollIntoView(draft);
+            return false;
+        }
+
         if (!draft.BusinessGroupId.HasValue || string.IsNullOrWhiteSpace(draft.BusinessGroupName))
         {
             draft.Status = "待补全";
@@ -3100,6 +3178,7 @@ public partial class MainWindow : Window
             return false;
         }
 
+        string? serverCheckWarning = null;
         if (snapshot.MainApi.IsEnabled)
         {
             try
@@ -3122,20 +3201,14 @@ public partial class MainWindow : Window
             }
             catch (Exception ex)
             {
-                draft.Status = "上传失败";
-                draft.StatusDetail = $"云端查重失败，已阻止上传：{ex.Message}";
-                TxtUploadOutput.Text = draft.StatusDetail;
-                TxtStatus.Text = "上传失败。";
-                ShowUploadBlockingDialog("上传失败", draft.StatusDetail);
-                RefreshDraftViews();
-                GridDraftOrders.SelectedItem = draft;
-                GridDraftOrders.ScrollIntoView(draft);
-                return false;
+                // MainApi 未更新或不可用时降级处理：跳过云端查重继续上传，
+                // 保证手动录入实付后仍能正常推送万里牛，不因服务端暂不可用阻断业务。
+                serverCheckWarning = $"云端查重不可用，已跳过查重直接上传：{ex.Message}";
             }
         }
 
         BtnSubmitCurrent.IsEnabled = false;
-        TxtStatus.Text = $"正在上传订单 {DisplayValue(draft.OrderNumber, draft.DraftId)} ...";
+        TxtStatus.Text = serverCheckWarning ?? $"正在上传订单 {DisplayValue(draft.OrderNumber, draft.DraftId)} ...";
 
         try
         {
@@ -3144,6 +3217,11 @@ public partial class MainWindow : Window
             draft.StatusDetail = string.IsNullOrWhiteSpace(result.FriendlyMessage)
                 ? result.DebugText
                 : $"{result.FriendlyMessage}{Environment.NewLine}{Environment.NewLine}{result.DebugText}";
+
+            if (!string.IsNullOrWhiteSpace(serverCheckWarning))
+            {
+                draft.StatusDetail = $"{draft.StatusDetail}{Environment.NewLine}{Environment.NewLine}{serverCheckWarning}";
+            }
 
             if (result.IsSuccess)
             {

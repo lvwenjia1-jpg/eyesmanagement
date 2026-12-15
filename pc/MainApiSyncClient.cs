@@ -398,6 +398,8 @@ public sealed class MainApiSyncClient
                 SnapshotJson = snapshotJson,
                 ExternalRequestJson = externalRequestJson,
                 ExternalResponseJson = externalResponseJson,
+                ActualPaidAmount = draft.ActualPaidAmount,
+                ReceivableAmount = draft.ReceivableAmount,
                 CreatedAtUtc = createdAtLocal?.ToUniversalTime(),
                 Items = draft.Items.Select(item => new CreateUploadItemRequest
                 {
@@ -416,6 +418,32 @@ public sealed class MainApiSyncClient
         await AuthorizeAsync(request, configuration, cancellationToken);
         using var response = await HttpClient.SendAsync(request, cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
+    }
+
+    public async Task<(decimal EstimatedAmount, decimal ReceivableAmount)> EstimateUploadPriceAsync(
+        OrderDraft draft,
+        MainApiConfiguration configuration,
+        CancellationToken cancellationToken = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, BuildUri(configuration.BaseUrl, "/api/uploads/estimate-price"))
+        {
+            Content = JsonContent.Create(new EstimateUploadPriceRequest
+            {
+                Items = draft.Items.Select(item => new EstimateUploadPriceItemRequest
+                {
+                    ProductCode = item.ProductCode,
+                    Quantity = int.TryParse(item.QuantityText, out var quantity) ? Math.Max(1, quantity) : 1,
+                    WearPeriod = item.WearPeriod
+                }).ToList()
+            })
+        };
+
+        await AuthorizeAsync(request, configuration, cancellationToken);
+        using var response = await HttpClient.SendAsync(request, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+
+        var payload = await response.Content.ReadFromJsonAsync<EstimateUploadPriceResult>(cancellationToken: cancellationToken);
+        return payload is null ? (0m, 0m) : (payload.EstimatedAmount, payload.ReceivableAmount);
     }
 
     private async Task AuthorizeAsync(HttpRequestMessage request, MainApiConfiguration configuration, CancellationToken cancellationToken)
@@ -868,6 +896,10 @@ public sealed class MainApiSyncClient
 
         public string ExternalResponseJson { get; set; } = string.Empty;
 
+        public decimal? ActualPaidAmount { get; set; }
+
+        public decimal? ReceivableAmount { get; set; }
+
         public DateTime? CreatedAtUtc { get; set; }
 
         public List<CreateUploadItemRequest> Items { get; set; } = new();
@@ -928,6 +960,27 @@ public sealed class MainApiSyncClient
         public string Remark { get; set; } = string.Empty;
 
         public bool IsTrial { get; set; }
+    }
+
+    private sealed class EstimateUploadPriceRequest
+    {
+        public List<EstimateUploadPriceItemRequest> Items { get; set; } = new();
+    }
+
+    private sealed class EstimateUploadPriceItemRequest
+    {
+        public string ProductCode { get; set; } = string.Empty;
+
+        public int Quantity { get; set; } = 1;
+
+        public string WearPeriod { get; set; } = string.Empty;
+    }
+
+    private sealed class EstimateUploadPriceResult
+    {
+        public decimal EstimatedAmount { get; set; }
+
+        public decimal ReceivableAmount { get; set; }
     }
 
     private sealed class ProductCatalogEntryResponse

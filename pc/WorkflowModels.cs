@@ -203,6 +203,10 @@ public sealed class OrderDraft
 
     public string BusinessGroupName { get; set; } = string.Empty;
 
+    public decimal? ActualPaidAmount { get; set; }
+
+    public decimal? ReceivableAmount { get; set; }
+
     public string Status { get; set; } = "待审核";
 
     public string StatusDetail { get; set; } = string.Empty;

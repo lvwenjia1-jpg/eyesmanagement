@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using EyesManagement.Shared;
 namespace WpfApp11;
 
 public sealed class HupunB2cTradeUploader
@@ -341,6 +342,23 @@ public sealed class HupunB2cTradeUploader
             ["status"] = tradeStatus,
             ["trade_id"] = tradeId
         };
+        var receivableAmount = draft.ReceivableAmount.HasValue
+            ? draft.ReceivableAmount.Value
+            : (draft.ActualPaidAmount.HasValue ? ReceivablePolicy.Calculate(draft.ActualPaidAmount.Value) : (decimal?)null);
+
+        if (draft.ActualPaidAmount.HasValue)
+        {
+            // 实测万里牛 ERP 的展示列与接口字段是反的：ERP“实付”列取 income，ERP“应收”列取 payment。
+            // 因此这里实付写 income、应收写 payment；totalFee/postFee 为必填，且 应收 = 总额 + 邮费 - 优惠，故 total_fee 取应收值，避免金额不平。
+            var actualPaid = draft.ActualPaidAmount.Value;
+            var payable = receivableAmount ?? actualPaid;
+            trade["total_fee"] = payable;
+            trade["post_fee"] = 0m;
+            trade["discount_fee"] = 0m;
+            trade["payment"] = payable;
+            trade["income"] = actualPaid;
+        }
+
         trade["receiver_area"] = addressParts.District;
         if (!string.IsNullOrWhiteSpace(draft.ReceiverMobile))
         {
@@ -539,6 +557,16 @@ public sealed class HupunB2cTradeUploader
         int orderStatus)
     {
         var rows = new List<Dictionary<string, object>>();
+        var quantities = draft.Items
+            .Select(item => int.TryParse(item.QuantityText, out var quantity) && quantity > 0 ? quantity : 1)
+            .ToArray();
+        var totalQuantity = quantities.Sum();
+        var payableAmount = draft.ActualPaidAmount.HasValue
+            ? (draft.ReceivableAmount
+                ?? ReceivablePolicy.Calculate(draft.ActualPaidAmount.Value))
+            : (decimal?)null;
+        var remainingPayment = payableAmount ?? 0m;
+
         for (var index = 0; index < draft.Items.Count; index++)
         {
             var item = draft.Items[index];
@@ -551,13 +579,23 @@ public sealed class HupunB2cTradeUploader
                 ["item_id"] = goodsCodeSelection.Code,
                 ["item_title"] = goodsCodeSelection.Code,
                 ["order_id"] = orderId,
-                ["size"] = int.TryParse(item.QuantityText, out var quantity) ? quantity : 1,
+                ["size"] = quantities[index],
                 ["status"] = orderStatus
             };
 
             if (!string.IsNullOrWhiteSpace(item.Remark))
             {
                 row["order_attr"] = item.Remark.Trim();
+            }
+
+            if (payableAmount.HasValue)
+            {
+                // 明细应收按数量占比拆分，末行吸收舍入差额，保证明细合计与交易应收一致。
+                var itemPayment = index == draft.Items.Count - 1
+                    ? remainingPayment
+                    : Math.Round(payableAmount.Value * quantities[index] / totalQuantity, 2, MidpointRounding.AwayFromZero);
+                remainingPayment -= itemPayment;
+                row["payment"] = itemPayment;
             }
 
             rows.Add(row);

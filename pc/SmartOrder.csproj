@@ -24,4 +24,8 @@
     <ProjectReference Include="..\OrderTextTrainer.Core\OrderTextTrainer.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\Shared\ReceivablePolicy.cs" Link="Shared\ReceivablePolicy.cs" />
+  </ItemGroup>
+
 </Project>

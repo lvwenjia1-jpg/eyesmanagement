@@ -16,5 +16,6 @@
     <Compile Include="..\pc\AddressParsingHelper.cs" Link="Shared\AddressParsingHelper.cs" />
     <Compile Include="..\pc\HupunB2cTradeUploader.cs" Link="Shared\HupunB2cTradeUploader.cs" />
     <Compile Include="..\pc\WorkflowModels.cs" Link="Shared\WorkflowModels.cs" />
+    <Compile Include="..\Shared\ReceivablePolicy.cs" Link="Shared\ReceivablePolicy.cs" />
   </ItemGroup>
 </Project>
